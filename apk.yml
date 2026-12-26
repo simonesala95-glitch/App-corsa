@@ -1,0 +1,55 @@
+name: Costruisci APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apk
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Installa le librerie
+        run: npm ci
+
+      - name: Controlli automatici
+        run: |
+          npm run controlla
+          npm test
+
+      - name: Numero di versione crescente
+        run: node strumenti/versione.mjs
+
+      - name: Prepara il progetto Android
+        run: npx expo prebuild --platform android --no-install
+
+      - name: Costruisci l'APK
+        working-directory: android
+        run: ./gradlew assembleRelease --no-daemon -x lintVitalRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g"
+
+      - name: Pubblica nella Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk "CorsaIntervalli-$VERSIONE.apk"
+          gh release create "v$VERSIONE" "CorsaIntervalli-$VERSIONE.apk" --target "$GITHUB_SHA" --title "Corsa a intervalli $VERSIONE" --notes "Scarica il file .apk qui sotto e aprilo sul telefono."
